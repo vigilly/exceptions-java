@@ -2,6 +2,7 @@ package dev.vigilly;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.sentry.Hint;
@@ -11,8 +12,10 @@ import io.sentry.SentryEnvelope;
 import io.sentry.SentryOptions;
 import io.sentry.transport.ITransport;
 import io.sentry.transport.RateLimiter;
-import java.util.ArrayList;
+import io.sentry.SentryEnvelopeItem;
+import io.sentry.SentryEvent;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -25,11 +28,13 @@ class VigillyTest {
     /** Records the URL it is created with and every envelope it is asked to send. */
     private static final class RecordingTransportFactory implements ITransportFactory {
         volatile String url;
-        final List<SentryEnvelope> envelopes = new ArrayList<>();
+        volatile SentryOptions options;
+        final List<SentryEnvelope> envelopes = new CopyOnWriteArrayList<>();
 
         @Override
         public ITransport create(final SentryOptions options, final RequestDetails requestDetails) {
             this.url = requestDetails.getUrl().toString();
+            this.options = options;
             return new ITransport() {
                 @Override
                 public void send(final SentryEnvelope envelope, final Hint hint) {
@@ -83,5 +88,35 @@ class VigillyTest {
         assertTrue(
                 recording.url.endsWith("/api/observe/77/envelope/"),
                 "the envelope must be routed to the Vigilly Observe ingest path");
+    }
+
+    @Test
+    void optionTagsReachEventsCapturedOnOtherThreads() throws Exception {
+        final RecordingTransportFactory recording = new RecordingTransportFactory();
+        Vigilly.init(
+                new VigillyOptions(DSN)
+                        .setEnvironment("production")
+                        .setTag("service.name", "checkout-api")
+                        .setTransportFactory(recording));
+
+        final Thread worker =
+                new Thread(() -> Vigilly.captureException(new IllegalStateException("worker boom")));
+        worker.start();
+        worker.join();
+        Vigilly.flush(2000);
+
+        assertFalse(recording.envelopes.isEmpty(), "the worker's exception must be sent");
+        SentryEvent event = null;
+        for (final SentryEnvelope envelope : recording.envelopes) {
+            for (final SentryEnvelopeItem item : envelope.getItems()) {
+                final SentryEvent candidate = item.getEvent(recording.options.getSerializer());
+                if (candidate != null) {
+                    event = candidate;
+                }
+            }
+        }
+        assertNotNull(event, "the envelope must carry an event");
+        assertEquals("checkout-api", event.getTag("service.name"));
+        assertEquals("production", event.getEnvironment());
     }
 }

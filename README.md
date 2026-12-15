@@ -22,26 +22,31 @@ possible later — MIT permits it — if required.
 
 ## Installation
 
-Coordinates (group `dev.vigilly`):
+Published to Maven Central as `dev.vigilly:exceptions-java`. Requires Java 17 or newer.
 
 **Gradle (Kotlin DSL)**
 
+<!-- x-release-please-start-version -->
 ```kotlin
 dependencies {
     implementation("dev.vigilly:exceptions-java:0.1.0")
 }
 ```
+<!-- x-release-please-end -->
 
 **Gradle (Groovy DSL)**
 
+<!-- x-release-please-start-version -->
 ```groovy
 dependencies {
     implementation 'dev.vigilly:exceptions-java:0.1.0'
 }
 ```
+<!-- x-release-please-end -->
 
 **Maven**
 
+<!-- x-release-please-start-version -->
 ```xml
 <dependency>
   <groupId>dev.vigilly</groupId>
@@ -49,6 +54,27 @@ dependencies {
   <version>0.1.0</version>
 </dependency>
 ```
+<!-- x-release-please-end -->
+
+## Quick start
+
+Initialize once at startup. Copy the DSN, environment and service name from the service's
+**Send data** panel in Vigilly Observe:
+
+```java
+import dev.vigilly.Vigilly;
+import dev.vigilly.VigillyOptions;
+
+Vigilly.init(new VigillyOptions("https://<publicKey>@vigilly.dev/<projectId>")
+        .setEnvironment("production")
+        // Routes this app's exceptions to its own component in Vigilly.
+        .setTag("service.name", "checkout-api"));
+```
+
+Tags set on `VigillyOptions` are added to every event, whichever thread captures it.
+Uncaught exceptions are reported automatically; caught ones are sent with
+`Vigilly.captureException(e)`. Unlike the plain Sentry snippet, there is no traces sample rate:
+this client sends errors only.
 
 ## Usage
 
@@ -87,6 +113,7 @@ import dev.vigilly.VigillyOptions;
 Vigilly.init(new VigillyOptions("https://<publicKey>@vigilly.dev/<projectId>")
         .setEnvironment("production")
         .setRelease("app@1.4.2")
+        .setTag("service.name", "checkout-api")
         .setDebug(false));
 ```
 
@@ -119,6 +146,7 @@ DSN public-key authentication (the `X-Sentry-Auth` header) is preserved unchange
 | Capability | Method |
 | --- | --- |
 | Initialize | `Vigilly.init(dsn)` / `Vigilly.init(VigillyOptions)` |
+| Tags on every event | `VigillyOptions.setTag(k, v)` |
 | Capture an exception | `Vigilly.captureException(Throwable)` |
 | Capture a message | `Vigilly.captureMessage(String[, VigillyLevel])` |
 | Breadcrumbs | `Vigilly.addBreadcrumb(message[, category])` |
@@ -139,8 +167,34 @@ Datadog exporters (already accepted by Vigilly Observe) for those signals.
 
 Requires a JDK 17 or newer to run Gradle; the library is compiled to Java 17 bytecode.
 
-Publishing to Maven Central is configured but **operator-gated** — it requires Sonatype credentials
-and a signing key supplied at publish time, and is not part of the normal build.
+## Releasing
+
+Releases are cut by [release-please](https://github.com/googleapis/release-please) from
+[Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `feat!:` …) on `main`:
+
+1. Every push to `main` updates an open release PR that bumps `version.txt` (and the version in
+   `Vigilly.java` and this README) and writes `CHANGELOG.md`.
+2. Merging the release PR tags `vX.Y.Z`, creates the GitHub Release and runs the `publish`
+   workflow, which builds, signs and publishes to Maven Central through the
+   [Sonatype Central Portal](https://central.sonatype.com/). The version is downloadable from
+   Maven Central 10–30 minutes later.
+
+The publish workflow needs these repository secrets (Settings → Secrets and variables → Actions)
+and fails with an explicit error if any is missing:
+
+| Secret | Value |
+| --- | --- |
+| `CENTRAL_USERNAME` | Central Portal user token, "username" part (central.sonatype.com → View Account → Generate User Token) |
+| `CENTRAL_PASSWORD` | Central Portal user token, "password" part |
+| `MAVEN_GPG_PRIVATE_KEY` | ASCII-armored private signing key: `gpg --export-secret-keys --armor <keyId>` |
+| `MAVEN_GPG_PASSPHRASE` | Passphrase of that key |
+
+The key's public half must be on a public key server (e.g. `keys.openpgp.org`) so Maven Central can
+verify the signatures. A failed publish can be retried from Actions → publish → Run workflow with
+the release tag (e.g. `v0.1.0`); only existing GitHub Releases are accepted.
+
+CI (`ci` workflow) builds on JDK 17 and 21 and rehearses the publication with a throwaway key on
+every pull request.
 
 ## License & attribution
 
