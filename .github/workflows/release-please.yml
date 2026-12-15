@@ -1,0 +1,45 @@
+# Conventional-Commits release automation for dev.vigilly:exceptions-java.
+#
+# On every push to main, release-please reads the Conventional Commits since the
+# last release and keeps a "release PR" open that bumps version.txt (plus the
+# annotated version in Vigilly.java and the README install snippets) and updates
+# CHANGELOG.md. Merging that release PR makes release-please tag vX.Y.Z and create
+# the GitHub Release; this run then calls the publish workflow, which signs the
+# artifacts and publishes them to Maven Central through the Sonatype Central Portal.
+#
+# The publish step needs the repository secrets CENTRAL_USERNAME, CENTRAL_PASSWORD,
+# MAVEN_GPG_PRIVATE_KEY and MAVEN_GPG_PASSPHRASE (see README.md, "Releasing"). It
+# fails with an explicit error when any of them is missing.
+name: release-please
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - uses: googleapis/release-please-action@v5
+        id: release
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  # ── Publish only when a release was just created ──────────────────────
+  publish:
+    needs: release-please
+    if: ${{ needs.release-please.outputs.release_created == 'true' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/publish.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}
+    secrets: inherit

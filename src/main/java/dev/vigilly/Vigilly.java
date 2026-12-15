@@ -26,7 +26,7 @@ import io.sentry.protocol.User;
 public final class Vigilly {
 
     /** Client version, reported to the ingest endpoint via the {@code sentry_client} auth field. */
-    static final String VERSION = "0.1.0";
+    static final String VERSION = "0.1.0"; // x-release-please-version
 
     private Vigilly() {}
 
@@ -66,6 +66,8 @@ public final class Vigilly {
             if (vigillyOptions.getRelease() != null) {
                 options.setRelease(vigillyOptions.getRelease());
             }
+            // Option-level tags apply to every event, whichever thread or scope captures it.
+            vigillyOptions.getTags().forEach(options::setTag);
             // The Vigilly exceptions client ships errors only. Performance tracing is left
             // disabled (sample rate stays null) and is not part of the supported surface.
         });
